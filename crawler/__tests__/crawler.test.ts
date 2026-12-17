@@ -120,7 +120,7 @@ describe('Crawler Integration', () => {
     expect(detailCalls.length).toBeGreaterThan(0);
   });
 
-  it('should handle fetch errors gracefully', async () => {
+  it('marks the run as failed when no forum page could be fetched', async () => {
     // Mock fetchUrl to fail for forum page
     mockFetchUrl.mockImplementationOnce(() => Promise.resolve({
       url: 'https://rutracker.org/forum/viewforum.php?f=2387',
@@ -137,8 +137,7 @@ describe('Crawler Integration', () => {
       retryDelayMs: 0
     };
 
-    // Run the crawler - should not throw
-    await main(config);
+    await expect(main(config)).rejects.toThrow('No forum pages');
 
     // Verify crawl record marked as error
     const db = await getCrawlDbAsync();
@@ -147,6 +146,9 @@ describe('Crawler Integration', () => {
     expect(crawlRecords.length).toBe(1);
     expect(crawlRecords[0].status).toBe('error');
     expect(crawlRecords[0].htmlBody).toBe('Network error');
+    const [history] = await db.select().from(crawlHistory);
+    expect(history.status).toBe('failed');
+    expect(history.completedAt).toBeTruthy();
   });
 
   it('should process multiple forum pages', async () => {

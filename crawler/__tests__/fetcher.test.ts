@@ -1,175 +1,54 @@
+import axios from "axios";
 import * as iconv from "iconv-lite";
-import { CrawlerFetcher } from "../fetcher";
-import type { FlareSolveResult } from "../flare-client";
-import type { Session } from "../session-store";
+import { fetchUrl } from "../fetcher";
 
-class FakeFlareClient {
-  solve = jest.fn<Promise<FlareSolveResult>, [string]>();
+const url = "https://rutracker.org/forum/viewtopic.php?t=123";
+const topic = '<a id="topic-title" href="viewtopic.php?t=123">Книга</a>';
+
+function response(html: string) {
+  return { data: iconv.encode(html, "windows-1251"), status: 200, headers: {} };
 }
 
-class FakeSessionStore {
-  private session: Session | null = null;
-  get = jest.fn(async () => this.session);
-  set = jest.fn(async (_domain: string, session: Session) => {
-    this.session = session;
-  });
-  invalidate = jest.fn(async () => {
-    this.session = null;
-  });
-}
-
-describe("CrawlerFetcher", () => {
-  beforeEach(() => {
-    delete process.env.FLARESOLVERR_PROXY_ENABLED;
+describe("fetchUrl", () => {
+  const gateway = process.env.CRAWLER_GATEWAY_HOST;
+  afterEach(() => {
     jest.restoreAllMocks();
+    if (gateway === undefined) delete process.env.CRAWLER_GATEWAY_HOST;
+    else process.env.CRAWLER_GATEWAY_HOST = gateway;
   });
 
-  it("does not treat Cloudflare challenge HTML as a successful page fetch", async () => {
-    const flare = new FakeFlareClient();
-    const store = new FakeSessionStore();
-    const fetcher = new CrawlerFetcher(flare as any, store as any);
+  it("skips challenges and unrelated topics, preserving the original bytes and URL", async () => {
+    process.env.CRAWLER_GATEWAY_HOST = "gateway";
+    const get = jest.spyOn(axios, "get")
+      .mockResolvedValueOnce(response("<title>Just a moment...</title>"))
+      .mockResolvedValueOnce(response(topic.replace("123", "456")))
+      .mockResolvedValueOnce(response(topic));
 
-    flare.solve.mockResolvedValue({
-      html: '<html><title>Just a moment...</title><body>cloudflare</body></html>',
-      cookieHeader: "cf_clearance=clearance-token",
-      userAgent: "resolved-agent",
-      status: 200,
-    });
-
-    await expect(
-      fetcher.fetchHtml("https://rutracker.org/forum/viewtopic.php?t=123", {
-        minDelayMs: 0,
-        jitterMs: 0,
-      }),
-    ).rejects.toThrow("FlareSolverr could not get past the Cloudflare challenge");
+    const page = await fetchUrl(url);
+    expect(get.mock.calls.map(([request]) => request)).toEqual([
+      "https://rutr.life:8443/forum/viewtopic.php?t=123",
+      "https://rutracker.org:8444/forum/viewtopic.php?t=123",
+      "https://rutracker.net:8445/forum/viewtopic.php?t=123",
+    ]);
+    expect(page.url).toBe(url);
+    expect(Buffer.from(page.html, "latin1")).toEqual(response(topic).data);
   });
 
-  it("does not treat Chromium network error HTML as a successful page fetch", async () => {
-    const flare = new FakeFlareClient();
-    const store = new FakeSessionStore();
-    const fetcher = new CrawlerFetcher(flare as any, store as any);
-
-    flare.solve.mockResolvedValue({
-      html: [
-        '<html dir="ltr" lang="en">',
-        "<head><title>rutracker.org</title></head>",
-        "<body>",
-        "<div id=\"main-frame-error\">This site can't be reached</div>",
-        "<div class=\"error-code\">ERR_CONNECTION_CLOSED</div>",
-        "</body></html>",
-      ].join(""),
-      cookieHeader: "cf_clearance=clearance-token",
-      userAgent: "resolved-agent",
-      status: 200,
-    });
-
-    await expect(
-      fetcher.fetchHtml("https://rutracker.org/forum/viewforum.php?f=2387", {
-        minDelayMs: 0,
-        jitterMs: 0,
-      }),
-    ).rejects.toThrow("FlareSolverr could not get past the Cloudflare challenge");
+  it("loads forum pages without a tunnel when running locally", async () => {
+    delete process.env.CRAWLER_GATEWAY_HOST;
+    const get = jest.spyOn(axios, "get").mockResolvedValue(response(
+      '<table><tr class="hl-tr"><td><a class="torTopic" href="viewtopic.php?t=123">Книга</a></td></tr></table>',
+    ));
+    const page = await fetchUrl("https://rutracker.org/forum/viewforum.php?f=2387&start=50");
+    expect(page.status).toBe(200);
+    expect(get.mock.calls[0][0]).toBe("https://rutr.life/forum/viewforum.php?f=2387&start=50");
   });
 
-  it("stores FlareSolverr cookies and reuses them for direct requests", async () => {
-    const flare = new FakeFlareClient();
-    const store = new FakeSessionStore();
-    const fetcher = new CrawlerFetcher(flare as any, store as any);
-
-    flare.solve.mockResolvedValue({
-      html: "<html><body>resolved page</body></html>",
-      cookieHeader: "cf_clearance=clearance-token; bb_session=session-token",
-      userAgent: "resolved-agent",
-      status: 200,
-    });
-
-    await expect(
-      fetcher.fetchHtml("https://rutracker.org/forum/viewtopic.php?t=123", {
-        minDelayMs: 0,
-        jitterMs: 0,
-      }),
-    ).resolves.toContain("resolved page");
-
-    const directHtml = '<html><head><meta charset="windows-1251"></head><body>Бегин Евг</body></html>';
-    const directFetch = jest.fn().mockResolvedValue({
-      status: 200,
-      arrayBuffer: jest.fn().mockResolvedValue(
-        iconv.encode(directHtml, "windows-1251").buffer,
-      ),
-    });
-    jest.spyOn(global, "fetch").mockImplementation(directFetch as any);
-
-    const directResult = await fetcher.fetchHtml("https://rutracker.org/forum/viewtopic.php?t=456", {
-      minDelayMs: 0,
-      jitterMs: 0,
-    });
-
-    expect(directResult).toBe(iconv.encode(directHtml, "windows-1251").toString("latin1"));
-    expect(directResult).not.toContain("Бегин Евг");
-
-    expect(flare.solve).toHaveBeenCalledTimes(1);
-    expect(directFetch).toHaveBeenCalledWith(
-      "https://rutracker.org/forum/viewtopic.php?t=456",
-      expect.objectContaining({
-        headers: expect.objectContaining({
-          Cookie: "cf_clearance=clearance-token; bb_session=session-token",
-          "User-Agent": "resolved-agent",
-        }),
-      }),
-    );
-  });
-
-  it("returns FlareSolverr response text without decoding it", async () => {
-    const flare = new FakeFlareClient();
-    const store = new FakeSessionStore();
-    const fetcher = new CrawlerFetcher(flare as any, store as any);
-
-    flare.solve.mockResolvedValue({
-      html: "<html><body>Бегин Евг</body></html>",
-      cookieHeader: "cf_clearance=clearance-token",
-      userAgent: "resolved-agent",
-      status: 200,
-    });
-
-    await expect(
-      fetcher.fetchHtml("https://rutracker.org/forum/viewtopic.php?t=456", {
-        minDelayMs: 0,
-        jitterMs: 0,
-      }),
-    ).resolves.toContain("Бегин Евг");
-
-    expect(flare.solve).toHaveBeenCalledTimes(1);
-  });
-
-  it("keeps proxy-enabled requests inside FlareSolverr instead of direct fetching", async () => {
-    process.env.FLARESOLVERR_PROXY_ENABLED = "true";
-    const flare = new FakeFlareClient();
-    const store = new FakeSessionStore();
-    const fetcher = new CrawlerFetcher(flare as any, store as any);
-
-    flare.solve.mockResolvedValue({
-      html: "<html><body>proxied page</body></html>",
-      cookieHeader: "cf_clearance=clearance-token",
-      userAgent: "resolved-agent",
-      status: 200,
-    });
-
-    const directFetch = jest.fn();
-    jest.spyOn(global, "fetch").mockImplementation(directFetch as any);
-
-    await fetcher.fetchHtml("https://rutracker.org/forum/viewtopic.php?t=123", {
-      minDelayMs: 0,
-      jitterMs: 0,
-    });
-    await fetcher.fetchHtml("https://rutracker.org/forum/viewtopic.php?t=456", {
-      minDelayMs: 0,
-      jitterMs: 0,
-    });
-
-    expect(directFetch).not.toHaveBeenCalled();
-    expect(flare.solve).toHaveBeenCalledTimes(2);
-    expect(flare.solve).toHaveBeenCalledWith(
-      "https://rutracker.org/forum/viewtopic.php?t=456",
-    );
+  it("fails without storing error pages when all mirrors are unavailable", async () => {
+    const get = jest.spyOn(axios, "get").mockResolvedValue(response("<title>Access denied</title>"));
+    const page = await fetchUrl(url, { retryAttempts: 0 });
+    expect(get).toHaveBeenCalledTimes(6);
+    expect(page.error).toBeDefined();
+    expect(page.html).toBe("");
   });
 });

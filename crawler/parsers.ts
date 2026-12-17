@@ -125,8 +125,8 @@ export class RutrackerParser implements TorrentListParser {
  * Rutracker-specific parser for torrent topic pages
  */
 export class RutrackerDetailsParser implements TorrentDetailsParser {
-  parse(html: string, topicId?: string): Partial<NewBook> {
-    const $ = cheerio.load(html);
+  parse(html: string | cheerio.CheerioAPI, topicId?: string): Partial<NewBook> {
+    const $ = typeof html === 'string' ? cheerio.load(html) : html;
     const url = topicId ? `https://rutracker.org/forum/viewtopic.php?t=${topicId}` : '';
     const topicTitle = $('#topic-title').text().trim() || $('.maintitle a').text().trim();
     
@@ -328,16 +328,22 @@ export class RutrackerDetailsParser implements TorrentDetailsParser {
       else if (labelText.includes('Аудио кодек') || labelText.includes('Аудиокодек')) result.audioCodec = value;
       else if (labelText.includes('Битрейт')) result.bitrate = value;
       else if (labelText.includes('Время звучания')) result.duration = value;
-      else if (labelText.includes('Описание')) {
-        // Description might be multi-line, collect all text until next .post-b or end
-        let desc = value;
-        let next = $label[0].nextSibling;
+      else if (/^Описание\s*:?$/i.test(labelText)) {
+        // Read each sibling once, including descriptions inside styled elements.
+        const parts: string[] = [];
+        let label = $label;
+        while (label.parent().is('span') && /^Описание\s*:?$/i.test(label.parent().text().trim())) {
+          label = label.parent();
+        }
+        let next = label[0].nextSibling;
         while (next) {
-          if (next.nodeType === 1 && $(next).hasClass('post-b')) break;
-          if (next.nodeType === 3) desc += (next as any).data;
+          const node = $(next);
+          if (node.is('hr, .post-hr, .sp-wrap, .post-b, ol, ul, .signature')) break;
+          parts.push(node.is('br, .post-br') ? '\n' : node.text());
           next = next.nextSibling;
         }
-        result.description = desc.trim();
+        result.description = parts.join('').replace(/^\s*:\s*/, '').replace(/\n{3,}/g, '\n\n').trim()
+          || label.next('.post-b').text().trim() || value;
       }
     });
     

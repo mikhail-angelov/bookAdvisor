@@ -90,9 +90,19 @@ bookAdvisor/
 | `POST_USER` | SMTP username |
 | `POST_PASS` | SMTP password |
 | `SMTP_FROM` | From email address |
-| `FLARESOLVERR_PROXY_ENABLED` | Set to `true` when FlareSolverr is configured to use a proxy |
-| `FLARESOLVERR_PROXY_URL` | Proxy URL used by FlareSolverr, without embedded credentials |
-| `FLARESOLVERR_PROXY_USERNAME` / `FLARESOLVERR_PROXY_PASSWORD` | Proxy credentials passed to FlareSolverr at startup |
+| `CRAWLER_SOURCE` | Compose selects `atom` for daily imports. The standalone HTML crawler uses the same mirrors for forum pages and topic details. |
+
+### Private SSH gateway
+
+The daily job saves new entries from the [RuTracker Atom feed](https://feed.rutracker.cc/atom/f/2387.atom) at 00:00 UTC. For entries in the current feed without a description it then tries the same topic ID on `rutr.life`, `rutracker.org`, `rutracker.net`, `rutracker.cc`, `rutracker.nl` and `r.iss.one` in order. It stops at the first valid description. The canonical URL, title, author and annotations stay intact. If every host fails, the book remains available and the next run retries it while it is in the feed.
+
+The `gateway` service runs the public `alpine:3.23` image. It installs `openssh-client-default` when missing. A fresh container needs access to Alpine's package repositories. The gateway forwards internal port 443 to the feed and 8443–8448 to the topic hosts in the order above. Each destination uses HTTPS on port 443. No gateway ports are published.
+
+1. Place the dedicated SSH key in `gateway/id_ed25519` with mode 0600. Pin the verified host key in `gateway/known_hosts`.
+2. Limit the `bookadvisor` account to key authentication from the application IP. Set `MaxSessions 0`, `AllowTcpForwarding local`, `AllowStreamLocalForwarding no` and `PermitOpen feed.rutracker.cc:443 rutr.life:443 rutracker.org:443 rutracker.net:443 rutracker.cc:443 rutracker.nl:443 r.iss.one:443`. Match these destinations in the key's `permitopen` restrictions.
+3. In the server's `.env`, set `CRAWLER_GATEWAY_HOST` to the verified host. Run `docker compose up -d`.
+
+Check `crawl_history` for the feed result and `crawls` for individual topic results. The daily email lists detail successes and failures separately. See [the illustrated overview](docs/crawler.html).
 
 ## Crawler Commands
 

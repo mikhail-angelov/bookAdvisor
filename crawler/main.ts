@@ -120,6 +120,15 @@ export async function main(config: CrawlConfig): Promise<void> {
   );
 
   console.log(`Forum pages processed: ${forumProcessed}, torrent links found: ${torrentLinksFound}`);
+  if (!torrentLinksFound) {
+    await repository.updateCrawlHistory(historyId, {
+      pagesCrawled: forumProcessed,
+      completedAt: new Date().toISOString(),
+      status: 'failed',
+    });
+    throw new Error(forumProcessed ? 'No topic links found on forum pages' : 'No forum pages fetched');
+  }
+
   await repository.updateCrawlHistory(historyId, {
     pagesCrawled: forumProcessed,
     torrentsFound: torrentLinksFound,

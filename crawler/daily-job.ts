@@ -1,6 +1,7 @@
 import nodemailer from "nodemailer";
 import { and, count, desc, eq, gte } from "drizzle-orm";
 import { main } from "./main";
+import { importAtomFeed } from "./atom";
 import { processCrawls } from "./parser-service";
 import {
   getAppDbAsync,
@@ -204,8 +205,13 @@ export async function runDailyCrawlJob(
   const startedAt = new Date();
 
   try {
-    await main(config);
-    await processCrawls(false, undefined, startedAt.toISOString());
+    if (process.env.CRAWLER_SOURCE === "atom") {
+      config.pages = 1;
+      await importAtomFeed(config.forumId);
+    } else {
+      await main(config);
+      await processCrawls(false, undefined, startedAt.toISOString());
+    }
     const summary = await collectSummary(startedAt, config, "completed");
     await sendDailySummaryEmail(summary);
     return summary;

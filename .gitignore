@@ -10,6 +10,7 @@ build/
 dist/
 
 # Environment
+/gateway/
 .env
 .env.local
 .env.development.local
@@ -51,7 +52,6 @@ logs/
 # Cache
 .cache/
 
-# FlareSolverr session cache (data/flare-sessions.json)
 data/
 .agents
 .cline

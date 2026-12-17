@@ -15,7 +15,6 @@ export function startDailyCrawlScheduler(
 ): DailySchedulerHandle {
   let timeoutId: NodeJS.Timeout | null = null;
   let stopped = false;
-  let running = false;
 
   const scheduleNextRun = () => {
     if (stopped) {
@@ -23,22 +22,12 @@ export function startDailyCrawlScheduler(
     }
 
     const delayMs = millisecondsUntilNextUtcMidnight(new Date());
-    if(delayMs > 1000 * 60){
-      runDailyCrawlJob(overrides);
-    }
     timeoutId = setTimeout(async () => {
-      if (running) {
-        scheduleNextRun();
-        return;
-      }
-
-      running = true;
       try {
         await runDailyCrawlJob(overrides);
       } catch (error) {
         console.error("Scheduled daily crawl job failed:", error);
       } finally {
-        running = false;
         scheduleNextRun();
       }
     }, delayMs);

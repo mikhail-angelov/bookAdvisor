@@ -8,7 +8,7 @@ Diagnose and repair Rutracker crawler records where Cyrillic titles look like lo
 
 1. Identify corrupted rows by scanning text fields for control characters `\u0010-\u001f` in `books`.
 2. Check `user_annotations` before deleting bad `books` rows; do not delete annotated books.
-3. Keep `crawler/fetcher.ts` as a raw download/storage boundary: do not run `iconv` there. Store byte responses as reversible `latin1` text and keep FlareSolverr response strings unchanged.
+3. Keep `crawler/fetcher.ts` as a raw download/storage boundary: do not run `iconv` there. Store byte responses as reversible `latin1` text.
 4. Decode only in `crawler/parser-service.ts`, immediately before parsing raw crawl records into `books`. The decoder must leave already-decoded Cyrillic strings unchanged.
 5. Delete corrupted, unannotated `books` rows so the next successful crawler cycle recreates them with the corrected parser.
 6. Delete corrupted `crawl.db` records too when their stored `html_body` already contains low-byte control-character mojibake; those pages need to be re-downloaded.
