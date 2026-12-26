@@ -109,10 +109,13 @@ Check `crawl_history` for the feed result and `crawls` for individual topic resu
 ```bash
 # Crawl a forum
 npm run crawl -- --forum 2387
-
-# Generate embeddings for recommendations
-npm run generate-embeddings
 ```
+
+## How recommendations work
+
+Sign in and rate books on their detail pages. **My Books** shows your saved ratings and reading statuses. **Recommended** skips books you have already marked.
+
+Ratings of 4 or 5 stars help identify favorite genres and narrators. All ratings influence how often the same author appears. Marking a book as dropped without a rating lowers that author's score. The ranking also considers narration ratings, downloads and recency. Readers with no ratings or dropped books see popular titles first.
 
 ## License
 

@@ -17,19 +17,19 @@ describe('bookNavigationCache', () => {
   });
 
   it('deduplicates ids and handles edges', () => {
-    const key = bookNavigationCache.save('recommendations', ['book-1', 'book-1', 'book-2'], '/recommendations?provider=vector');
+    const key = bookNavigationCache.save('recommendations', ['book-1', 'book-1', 'book-2'], '/recommendations?limit=10');
 
     expect(bookNavigationCache.getNeighbors(key, 'book-1')).toEqual({
       prevId: null,
       nextId: 'book-2',
       source: 'recommendations',
-      returnHref: '/recommendations?provider=vector',
+      returnHref: '/recommendations?limit=10',
     });
     expect(bookNavigationCache.getNeighbors(key, 'book-2')).toEqual({
       prevId: 'book-1',
       nextId: null,
       source: 'recommendations',
-      returnHref: '/recommendations?provider=vector',
+      returnHref: '/recommendations?limit=10',
     });
   });
 

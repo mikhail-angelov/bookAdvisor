@@ -1,4 +1,4 @@
-import { sqliteTable, text, integer, uniqueIndex, blob } from "drizzle-orm/sqlite-core";
+import { sqliteTable, text, integer, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 /**
  * Users table
@@ -37,7 +37,6 @@ export const book = sqliteTable("books", {
   duration: text("duration"),
   description: text("description"),
   imageUrl: text("image_url"),
-  embedding: blob("embedding"),
   createdAt: text("created_at"),
   updatedAt: text("updated_at"),
 }, (table) => {

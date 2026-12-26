@@ -50,6 +50,13 @@
       "when": 1777101600000,
       "tag": "0006_eager_spectrum",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798292592000,
+      "tag": "0007_drop_book_embedding",
+      "breakpoints": true
     }
   ]
 }
