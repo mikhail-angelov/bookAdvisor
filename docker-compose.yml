@@ -16,6 +16,7 @@ services:
       redoproxy.enabled: "true"
       redoproxy.domain: "advisor.bconf.com"
       redoproxy.port: 3000
+      redoproxy.allow_upgrade: "true"
     volumes:
       - ./prod.db:/app/data/prod.db
       - ./crawl.db:/app/data/crawl.db

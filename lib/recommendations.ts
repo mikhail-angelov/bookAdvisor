@@ -35,6 +35,9 @@ interface UserPreferences {
 
 export interface RecommendationOptions {
   limit?: number;
+  genres?: string[];
+  authors?: string[];
+  performers?: string[];
 }
 
 export function toAuthorSentiment(annotation: { rating: number; readStatus: string | null }): number | null {
@@ -320,13 +323,36 @@ function caseVariants(value: string): string[] {
   return Array.from(new Set([value, lower, upper, capitalized])).filter(Boolean);
 }
 
+function getFilteredCandidates(db: AppDb, excludeIds: string[], options: RecommendationOptions, limit: number) {
+  const { genres = [], authors = [], performers = [] } = options;
+  if (!genres.length && !authors.length && !performers.length) return null;
+
+  // SQLite's built-in case folding misses Cyrillic. Match the same keys used by getUserPreferences.
+  const rows = db
+    .select({ id: book.id, genre: book.genre, author: book.authorName, performer: book.performer })
+    .from(book)
+    .where(excludeIds.length ? notInArray(book.id, excludeIds) : undefined)
+    .orderBy(desc(book.downloads))
+    .all();
+  const ids: string[] = [];
+  for (const row of rows) {
+    if (authors.length && !authors.includes(row.author?.trim().toLowerCase() ?? '')) continue;
+    if (performers.length && !performers.includes(row.performer?.trim().toLowerCase() ?? '')) continue;
+    if (genres.length && !extractGenres(row.genre).some(genre => genres.includes(genre))) continue;
+    ids.push(row.id);
+    if (ids.length >= limit) break;
+  }
+
+  if (!ids.length) return [];
+  return db.select().from(book).where(inArray(book.id, ids)).orderBy(desc(book.downloads)).all();
+}
+
 async function getHybridCandidates(
   db: AppDb,
   prefs: UserPreferences,
   excludeIds: string[],
-  limit: number,
+  targetLimit: number,
 ): Promise<Book[]> {
-  const targetLimit = Math.max(limit * 10, 100); //not optimal, but ok for now
   const seen = new Map<string, Book>();
   const baseFilters = excludeIds.length > 0 ? [notInArray(book.id, excludeIds)] : [];
   const authorSeeds = prefs.likedAuthors
@@ -404,9 +430,11 @@ export async function getRecommendationsForUser(
     .where(eq(userAnnotation.userId, userId))
     .all();
   const excludeIds = allUserAnnotations.map((record: { bookId: string }) => record.bookId);
+  const candidateLimit = Math.max(limit * 10, 100);
+  const filtered = getFilteredCandidates(db, excludeIds, options, candidateLimit);
 
   if (prefs.totalSignals === 0) {
-    let popularBooks = await db
+    let popularBooks = filtered ?? await db
       .select()
       .from(book)
       .orderBy(desc(book.downloads))
@@ -436,7 +464,7 @@ export async function getRecommendationsForUser(
     };
   }
 
-  const allBooks = await getHybridCandidates(db, prefs, excludeIds, limit);
+  const allBooks = filtered ?? await getHybridCandidates(db, prefs, excludeIds, candidateLimit);
 
   const scoredBooks = allBooks
     .map((currentBook) => {
@@ -445,7 +473,9 @@ export async function getRecommendationsForUser(
     })
     .sort((a, b) => b.score - a.score);
 
-  const recommendations = applyAuthorDiversityCap(scoredBooks, limit, 2);
+  const recommendations = options.authors?.length
+    ? scoredBooks.slice(0, limit)
+    : applyAuthorDiversityCap(scoredBooks, limit, 2);
 
   return {
     recommendations,

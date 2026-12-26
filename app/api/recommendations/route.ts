@@ -30,7 +30,12 @@ export async function GET(req: NextRequest) {
 
     const db = await getAppDbAsync();
 
-    const recommendations = await getRecommendationsForUser(db, targetUserId, { limit });
+    const recommendations = await getRecommendationsForUser(db, targetUserId, {
+      limit,
+      genres: searchParams.getAll('genre'),
+      authors: searchParams.getAll('author'),
+      performers: searchParams.getAll('performer'),
+    });
 
     return NextResponse.json(recommendations);
   } catch (error) {

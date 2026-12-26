@@ -24,9 +24,35 @@ function RecommendationsContent() {
   const [reason, setReason] = useState<string>('loading');
   const [navigationKey, setNavigationKey] = useState<string | null>(null);
 
-  const limit = parseInt(searchParams.get('limit') || '20');
-
   const [retry, setRetry] = useState(0);
+  const query = searchParams.toString();
+  const groups = [
+    {
+      key: 'genre', label: 'Genres', tags: preferences?.likedGenres ?? [],
+      active: 'bg-purple-700 text-white', idle: 'bg-purple-50 text-purple-800 hover:bg-purple-100',
+    },
+    {
+      key: 'author', label: 'Authors', tags: preferences?.likedAuthors ?? [],
+      active: 'bg-blue-700 text-white', idle: 'bg-blue-50 text-blue-800 hover:bg-blue-100',
+    },
+    {
+      key: 'performer', label: 'Performers', tags: preferences?.likedPerformers.slice(0, 3) ?? [],
+      active: 'bg-amber-700 text-white', idle: 'bg-amber-50 text-amber-900 hover:bg-amber-100',
+    },
+  ];
+  const hasFilters = groups.some(group => searchParams.has(group.key));
+
+  function updateFilters(key?: string, tag?: string) {
+    const params = new URLSearchParams(window.location.search);
+    if (key && tag) {
+      if (params.getAll(key).includes(tag)) params.delete(key, tag);
+      else params.append(key, tag);
+    } else {
+      groups.forEach(group => params.delete(group.key));
+    }
+    const next = params.toString();
+    window.history.replaceState(null, '', next ? `/recommendations?${next}` : '/recommendations');
+  }
 
   useEffect(() => {
     const controller = new AbortController();
@@ -35,9 +61,7 @@ function RecommendationsContent() {
     const fetchRecommendations = async () => {
       setReason('loading');
       try {
-        const params = new URLSearchParams({ limit: limit.toString() });
-
-        const res = await fetch(`/api/recommendations?${params}`, { signal });
+        const res = await fetch(`/api/recommendations?${query}`, { signal });
         if (signal.aborted) return;
 
         if (res.status === 401) {
@@ -56,7 +80,7 @@ function RecommendationsContent() {
           bookNavigationCache.save(
             'recommendations',
             (data.recommendations || []).map((item: ScoredBook) => item.id),
-            `/recommendations?${params.toString()}`
+            query ? `/recommendations?${query}` : '/recommendations'
           )
         );
       } catch {
@@ -66,7 +90,7 @@ function RecommendationsContent() {
 
     fetchRecommendations();
     return () => controller.abort();
-  }, [limit, retry, router]);
+  }, [query, retry, router]);
 
   const getReasonMessage = () => {
     switch (reason) {
@@ -75,6 +99,7 @@ function RecommendationsContent() {
       case 'popular':
         return 'Showing popular books. Open a book and rate it to personalize this list.';
       case 'hybrid-scoring':
+        if (hasFilters) return `Showing ${recommendations.length} matching ${recommendations.length === 1 ? 'book' : 'books'}.`;
         return 'Rate books 4 or 5 stars to see more from similar genres and narrators. Find books you’ve already rated in My Books.';
       default:
         return 'Loading recommendations...';
@@ -119,54 +144,58 @@ function RecommendationsContent() {
         </div>
       </header>
 
-      {/* Preferences Panel */}
-      {preferences && (preferences.likedGenres.length > 0 || preferences.likedAuthors.length > 0) && (
-        <div className="max-w-7xl mx-auto px-6 pt-6">
-          <div className="bg-white rounded-xl border border-gray-100 shadow-sm p-4 mb-6">
-            <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wide mb-3">
-              Your Preferences (derived from rated books)
-            </h2>
-            <div className="flex flex-wrap gap-4">
-              {preferences.likedGenres.length > 0 && (
-                <div>
-                  <span className="text-xs text-gray-400 mr-2">Genres:</span>
-                  {preferences.likedGenres.slice(0, 5).map((g, i) => (
-                    <span key={g} className="inline-flex items-center px-2 py-1 bg-purple-50 text-purple-700 text-xs rounded-full mr-1">
-                      {g}
-                    </span>
-                  ))}
-                </div>
-              )}
-              {preferences.likedAuthors.length > 0 && (
-                <div>
-                  <span className="text-xs text-gray-400 mr-2">Authors:</span>
-                  {preferences.likedAuthors.slice(0, 5).map((a, i) => (
-                    <span key={a} className="inline-flex items-center px-2 py-1 bg-blue-50 text-blue-700 text-xs rounded-full mr-1">
-                      {a}
-                    </span>
-                  ))}
-                </div>
-              )}
-              {preferences.likedPerformers.length > 0 && (
-                <div>
-                  <span className="text-xs text-gray-400 mr-2">Performers:</span>
-                  {preferences.likedPerformers.slice(0, 3).map((p, i) => (
-                    <span key={p} className="inline-flex items-center px-2 py-1 bg-amber-50 text-amber-700 text-xs rounded-full mr-1">
-                      {p}
-                    </span>
-                  ))}
-                </div>
-              )}
+      {(hasFilters || groups.some(group => group.tags.length > 0)) && (
+        <section aria-label="Filter recommendations" className="max-w-7xl mx-auto px-6 pt-6">
+          <div className="bg-white rounded-xl border border-gray-100 shadow-sm p-4">
+            <div className="flex items-center justify-between gap-3 mb-3">
+              <h2 className="text-sm font-semibold text-gray-700">Your Preferences</h2>
+              <button
+                type="button"
+                disabled={!hasFilters}
+                onClick={() => updateFilters()}
+                className="text-sm font-medium text-emerald-700 hover:underline disabled:no-underline disabled:text-gray-400"
+              >
+                Clear filters
+              </button>
             </div>
+            <div className="space-y-3">
+              {groups.map(({ key, label, tags, active, idle }) => {
+                if (!tags.length) return null;
+                const selected = searchParams.getAll(key);
+                return (
+                  <div key={key} role="group" aria-label={label} className="flex flex-col gap-1.5 sm:flex-row sm:items-baseline">
+                    <span className="text-xs font-medium text-gray-600 sm:w-20 shrink-0">{label}</span>
+                    <div className="flex flex-wrap gap-2">
+                      {tags.map(tag => {
+                        const pressed = selected.includes(tag);
+                        return (
+                          <button
+                            key={tag}
+                            type="button"
+                            aria-pressed={pressed}
+                            onClick={() => updateFilters(key, tag)}
+                            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-sm transition-colors focus-visible:outline-offset-2 ${pressed ? active : idle}`}
+                          >
+                            <span aria-hidden="true" className="w-3">{pressed ? '✓' : '+'}</span>
+                            {tag}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <p className="mt-3 text-xs text-gray-500">Choose any tags within a row. Books must match each selected row.</p>
           </div>
-        </div>
+        </section>
       )}
 
       {/* Main Content */}
       <main className="max-w-7xl mx-auto px-6 pt-4">
         {/* Reason message */}
         <div className="mb-4">
-          <p className="text-sm text-gray-500">{getReasonMessage()}</p>
+          <p role="status" className="text-sm text-gray-500">{getReasonMessage()}</p>
         </div>
 
         {reason === 'loading' ? (
@@ -248,6 +277,11 @@ function RecommendationsContent() {
                 })}
               </tbody>
             </table>
+          </div>
+        ) : hasFilters ? (
+          <div className="text-center py-12">
+            <h3 className="text-lg font-semibold text-gray-900">No books match these filters</h3>
+            <p className="mt-2 text-sm text-gray-600">Remove a tag or clear the filters to see more books.</p>
           </div>
         ) : (
           <div className="text-center py-20">
