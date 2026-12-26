@@ -5,6 +5,7 @@ import { useSearchParams, useRouter } from 'next/navigation';
 import type { Book } from '@/db/schema';
 import Link from 'next/link';
 import { bookNavigationCache } from '@/lib/book-navigation-cache';
+import QuickRead from './QuickRead';
 
 interface ScoredBook extends Book {
   score: number;
@@ -97,7 +98,7 @@ function RecommendationsContent() {
       case 'error':
         return 'Could not load recommendations.';
       case 'popular':
-        return 'Showing popular books. Open a book and rate it to personalize this list.';
+        return 'Showing popular books. Rate a book to personalize this list.';
       case 'hybrid-scoring':
         if (hasFilters) return `Showing ${recommendations.length} matching ${recommendations.length === 1 ? 'book' : 'books'}.`;
         return 'Rate books 4 or 5 stars to see more from similar genres and narrators. Find books you’ve already rated in My Books.';
@@ -194,8 +195,13 @@ function RecommendationsContent() {
       {/* Main Content */}
       <main className="max-w-7xl mx-auto px-6 pt-4">
         {/* Reason message */}
-        <div className="mb-4">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <p role="status" className="text-sm text-gray-500">{getReasonMessage()}</p>
+          {reason !== 'loading' && reason !== 'error' && (
+            <button type="button" onClick={() => setRetry(count => count + 1)} className="text-sm font-medium text-emerald-700 hover:underline">
+              Refresh list
+            </button>
+          )}
         </div>
 
         {reason === 'loading' ? (
@@ -210,34 +216,37 @@ function RecommendationsContent() {
           </button>
         ) : recommendations.length > 0 ? (
           <div className="bg-white rounded-xl border border-gray-100 shadow-sm overflow-hidden">
-            <table className="w-full text-sm">
-              <thead>
+            <table className="block w-full text-sm md:table">
+              <thead className="hidden md:table-header-group">
                 <tr className="border-b border-gray-100 bg-gray-50">
-                  <th className="text-left py-3 px-5 text-xs font-semibold text-gray-500 uppercase tracking-wide">
-                    Match Score
+                  <th className="text-left py-3 px-4 text-xs font-semibold text-gray-500 uppercase tracking-wide">
+                    Match
                   </th>
                   <th className="text-left py-3 px-4 text-xs font-semibold text-gray-500 uppercase tracking-wide">
                     Title
                   </th>
-                  <th className="text-left py-3 px-4 text-xs font-semibold text-gray-500 uppercase tracking-wide hidden md:table-cell">
+                  <th className="text-left py-3 px-4 text-xs font-semibold text-gray-500 uppercase tracking-wide hidden lg:table-cell">
                     Genre
                   </th>
-                  <th className="text-center py-3 px-4 text-xs font-semibold text-gray-500 uppercase tracking-wide hidden sm:table-cell">
+                  <th className="text-center py-3 px-4 text-xs font-semibold text-gray-500 uppercase tracking-wide hidden xl:table-cell">
                     Downloads
                   </th>
-                  <th className="text-right py-3 px-5 text-xs font-semibold text-gray-500 uppercase tracking-wide hidden lg:table-cell">
+                  <th className="text-right py-3 px-5 text-xs font-semibold text-gray-500 uppercase tracking-wide hidden xl:table-cell">
                     Why
+                  </th>
+                  <th className="text-left py-3 px-4 text-xs font-semibold text-gray-500 uppercase tracking-wide">
+                    Your ratings
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-50">
+              <tbody className="block divide-y divide-gray-100 md:table-row-group">
                 {recommendations.map((book) => {
                   const scoreInfo = getScoreLabel(book.score);
                   return (
-                    <tr key={book.id} className="hover:bg-gray-50 transition-colors">
-                      <td className="py-3 px-5">
+                    <tr key={book.id} className="grid grid-cols-[auto_minmax(0,1fr)] hover:bg-gray-50 transition-colors md:table-row">
+                      <td className="py-3 pl-3 md:px-4">
                         <div className="flex items-center gap-2">
-                          <div className="w-16 bg-gray-200 rounded-full h-2">
+                          <div className="hidden xl:block w-16 bg-gray-200 rounded-full h-2">
                             <div
                               className="bg-gradient-to-r from-emerald-400 to-teal-500 h-2 rounded-full"
                               style={{ width: `${book.score * 100}%` }}
@@ -253,17 +262,18 @@ function RecommendationsContent() {
                           href={navigationKey ? `/books/${book.id}?nav=${encodeURIComponent(navigationKey)}` : `/books/${book.id}`}
                           className="hover:text-blue-600 transition-colors"
                         >
-                          <div className="font-medium text-gray-900">{book.title}</div>
+                          <div className="break-words font-medium text-gray-900">{book.title}</div>
                           <div className="text-xs text-gray-500">{book.authorName || 'Unknown'}</div>
+                          {book.performer && <div className="text-xs text-gray-500">Narrated by {book.performer}</div>}
                         </Link>
                       </td>
-                      <td className="py-3 px-4 hidden md:table-cell">
+                      <td className="py-3 px-4 hidden lg:table-cell">
                         <span className="text-xs text-gray-500">{book.genre || '-'}</span>
                       </td>
-                      <td className="py-3 px-4 text-center hidden sm:table-cell">
+                      <td className="py-3 px-4 text-center hidden xl:table-cell">
                         <span className="text-xs text-gray-500">{book.downloads?.toLocaleString() || 0}</span>
                       </td>
-                      <td className="py-3 px-5 text-right hidden lg:table-cell">
+                      <td className="py-3 px-5 text-right hidden xl:table-cell">
                         <div className="flex flex-wrap justify-end gap-1">
                           {book.reasons?.slice(0, 2).map((r, i) => (
                             <span key={i} className="text-xs text-gray-400">
@@ -271,6 +281,9 @@ function RecommendationsContent() {
                             </span>
                           ))}
                         </div>
+                      </td>
+                      <td className="col-span-2 px-3 pb-3 md:w-80 md:px-4 md:py-3">
+                        <QuickRead bookId={book.id} title={book.title} />
                       </td>
                     </tr>
                   );

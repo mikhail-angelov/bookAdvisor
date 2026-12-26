@@ -16,9 +16,11 @@ function parseRating(value: unknown, field: string): number {
 
 async function parseAnnotationBody(req: NextRequest) {
   const body = await req.json();
-  const annotation = typeof body.annotation === 'string' ? body.annotation : null;
-  const rating = parseRating(body.rating ?? 0, 'rating');
-  const performanceRating = parseRating(body.performanceRating ?? 0, 'performanceRating');
+  const annotation = body.annotation === undefined || typeof body.annotation === 'string' ? body.annotation : null;
+  const rating = body.rating === undefined ? undefined : parseRating(body.rating, 'rating');
+  const performanceRating = body.performanceRating === undefined
+    ? undefined
+    : parseRating(body.performanceRating, 'performanceRating');
   const readStatus = body.readStatus ?? DEFAULT_READ_STATUS;
 
   if (!isReadStatus(readStatus)) {
@@ -57,41 +59,21 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     if (!token) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
     const payload = verifySessionToken(token);
-    const { annotation, rating, performanceRating, readStatus } = await parseAnnotationBody(req);
+    const fields = await parseAnnotationBody(req);
     const db = await getAppDbAsync();
 
-    const existing = await db.select().from(userAnnotation)
-      .where(and(eq(userAnnotation.userId, payload.userId), eq(userAnnotation.bookId, params.id)))
-      .get();
+    await db.insert(userAnnotation).values({
+      id: uuidv4(),
+      userId: payload.userId,
+      bookId: params.id,
+      ...fields,
+      createdAt: new Date().toISOString(),
+    }).onConflictDoUpdate({
+      target: [userAnnotation.userId, userAnnotation.bookId],
+      set: fields,
+    }).run();
 
-    if (existing) {
-      // Update
-      await db.update(userAnnotation)
-        .set({
-          annotation,
-          rating,
-          performanceRating,
-          readStatus,
-        })
-        .where(eq(userAnnotation.id, existing.id))
-        .run();
-        
-      return NextResponse.json({ message: 'Annotation updated' });
-    } else {
-      // Insert
-      await db.insert(userAnnotation).values({
-        id: uuidv4(),
-        userId: payload.userId,
-        bookId: params.id,
-        annotation,
-        rating,
-        performanceRating,
-        readStatus,
-        createdAt: new Date().toISOString(),
-      }).run();
-
-      return NextResponse.json({ message: 'Annotation added' });
-    }
+    return NextResponse.json({ message: 'Annotation saved' });
   } catch (error: any) {
     if (error instanceof Error && /must be|invalid/.test(error.message)) {
       return NextResponse.json({ error: error.message }, { status: 400 });

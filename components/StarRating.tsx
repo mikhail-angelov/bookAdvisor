@@ -19,11 +19,14 @@ export default function StarRating({
                 <button
                     key={star}
                     type="button"
+                    aria-label={`${star} ${star === 1 ? 'star' : 'stars'}`}
+                    aria-pressed={value === star}
                     onClick={() => onSelect(value === star ? 0 : star)}
                     disabled={disabled}
                     className="p-0.5 disabled:cursor-not-allowed disabled:opacity-60"
                 >
                     <svg
+                        aria-hidden="true"
                         className={`w-5 h-5 ${star <= value ? colorClass : 'text-slate-300'}`}
                         fill="currentColor"
                         viewBox="0 0 20 20"

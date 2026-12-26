@@ -74,6 +74,33 @@ describe('POST /api/books/[id]/annotation', () => {
     expect(saved?.createdAt).toBe(createdAt);
   });
 
+  it('marks a book read and saves each rating without clearing notes or the other rating', async () => {
+    const db = await getAppDbAsync();
+    const createdAt = '2026-03-01T00:00:00Z';
+    await db.insert(userAnnotation).values({
+      id: 'existing', userId: 'user-1', bookId: 'book-1', createdAt,
+      annotation: 'Keep this note', startedAt: createdAt, readStatus: 'reading', performanceRating: 4,
+    });
+
+    const save = async (body: object) => {
+      const request = new NextRequest('http://localhost:3000/api/books/book-1/annotation', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie: `auth_token=${authToken}` },
+        body: JSON.stringify(body),
+      });
+      const response = await POST(request, { params: { id: 'book-1' } });
+      expect(response.status).toBe(200);
+      return db.select().from(userAnnotation).get();
+    };
+
+    expect(await save({ readStatus: 'read', rating: 5 })).toMatchObject({
+      readStatus: 'read', rating: 5, performanceRating: 4, annotation: 'Keep this note', startedAt: createdAt,
+    });
+    expect(await save({ readStatus: 'read', performanceRating: 0 })).toMatchObject({
+      rating: 5, performanceRating: 0, annotation: 'Keep this note',
+    });
+  });
+
   it('rejects invalid readStatus values', async () => {
     const request = new NextRequest('http://localhost:3000/api/books/book-1/annotation', {
       method: 'POST',
